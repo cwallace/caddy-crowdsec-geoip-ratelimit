@@ -21,6 +21,12 @@ Canonical local image name:
 wallace-caddy-cloudflared-cf-crowdsec-geoip-ratelimit:local
 ```
 
+Published GHCR image name:
+
+```text
+ghcr.io/cwallace/caddy-cloudflared-cf-crowdsec-geoip-ratelimit:latest
+```
+
 Recommended runtime pattern:
 
 ```text
@@ -84,6 +90,21 @@ docker run --rm \
 For a real tunnel service, provide `CLOUDFLARED_TUNNEL_TOKEN` / `TUNNEL_TOKEN` via environment or your orchestrator.
 
 ## Compose
+
+For Komodo or any other Docker host, use the published GHCR image after the publish workflow succeeds:
+
+```yaml
+image: ghcr.io/cwallace/caddy-cloudflared-cf-crowdsec-geoip-ratelimit:latest
+```
+
+The workflow also publishes:
+
+- `main`
+- `sha-<commit>`
+- semver tags when pushing Git tags like `v1.0.0`
+- `nightly` from the weekly scheduled rebuild
+
+Komodo can track `:latest` for normal fresh rebuilds, or use a `sha-...` tag if you need a known-good rollback target.
 
 Render the example config:
 
