@@ -1,0 +1,21 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+secrets/
+*.key
+*.pem
+*.crt
+
+# MaxMind databases require account/license handling; mount at runtime instead
+*.mmdb
+
+# Build/runtime noise
+.DS_Store
+/dist/
+/build/
+/tmp/
+coverage/
+
+# Docker/local overrides
+docker-compose.override.yml
