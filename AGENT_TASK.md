@@ -211,7 +211,7 @@ Avoid unless explicitly justified:
 - Full WAF stacks beyond CrowdSec/AppSec unless there is a concrete need.
 - Bundling unrelated tools into the image. Keep it boring and maintainable.
 
-Pin versions where practical. If leaving a version floating, explain why.
+Prefer floating major/latest defaults plus CI/rebuild validation. If using exact pins for rollback or reproducibility, document why and when to unpin them.
 
 ---
 
@@ -245,11 +245,13 @@ Use a multi-stage build.
 - Build Caddy with the required modules.
 - Produce `/usr/bin/caddy`.
 
+Use floating major/latest defaults for security freshness. Exact pins are acceptable only for temporary rollback, incident reproduction, or a deliberately frozen release build.
+
 Example starting point:
 
 ```dockerfile
 ARG CADDY_VERSION=2
-ARG ALPINE_VERSION=3.20
+ARG ALPINE_VERSION=latest
 ARG CLOUDFLARED_VERSION=latest
 
 FROM caddy:${CADDY_VERSION}-builder-alpine AS caddy-builder

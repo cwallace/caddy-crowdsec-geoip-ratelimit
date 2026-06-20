@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
 ARG CADDY_VERSION=2
-ARG ALPINE_VERSION=3.22
+ARG ALPINE_VERSION=latest
 ARG CLOUDFLARED_VERSION=latest
 
 FROM caddy:${CADDY_VERSION}-builder-alpine AS caddy-builder

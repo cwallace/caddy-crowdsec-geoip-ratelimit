@@ -44,10 +44,10 @@ docker build -t wallace-caddy-cloudflared-cf-crowdsec-geoip-ratelimit:local .
 Optional build args:
 
 ```bash
-CADDY_VERSION=2 ALPINE_VERSION=3.22 CLOUDFLARED_VERSION=latest ./build.sh
+CADDY_VERSION=2 ALPINE_VERSION=latest CLOUDFLARED_VERSION=latest ./build.sh
 ```
 
-`CLOUDFLARED_VERSION` may be set to a GitHub release tag such as `2026.6.1`.
+Defaults intentionally float on the current major/latest channel so routine rebuilds pick up security fixes. If you need a rollback or reproducible incident build, override the args with exact versions/tags temporarily.
 
 ## Validate
 

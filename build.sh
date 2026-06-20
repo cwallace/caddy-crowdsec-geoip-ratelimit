@@ -3,7 +3,7 @@ set -eu
 
 IMAGE="${IMAGE:-wallace-caddy-cloudflared-cf-crowdsec-geoip-ratelimit:local}"
 CADDY_VERSION="${CADDY_VERSION:-2}"
-ALPINE_VERSION="${ALPINE_VERSION:-3.22}"
+ALPINE_VERSION="${ALPINE_VERSION:-latest}"
 CLOUDFLARED_VERSION="${CLOUDFLARED_VERSION:-latest}"
 
 docker build \
