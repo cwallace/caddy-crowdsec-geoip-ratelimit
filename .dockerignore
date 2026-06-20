@@ -1,0 +1,11 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+secrets
+*.mmdb
+.DS_Store
+dist
+build
+tmp

@@ -1,0 +1,55 @@
+services:
+  caddy:
+    build:
+      context: .
+    image: wallace-caddy-cloudflared-cf-crowdsec-geoip-ratelimit:local
+    restart: unless-stopped
+    command: ["run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:-admin@example.com}
+      CF_API_TOKEN: ${CF_API_TOKEN:-}
+      CROWDSEC_API_URL: ${CROWDSEC_API_URL:-http://crowdsec:8080}
+      CROWDSEC_API_KEY: ${CROWDSEC_API_KEY:-}
+    volumes:
+      - ./Caddyfile.example:/etc/caddy/Caddyfile:ro
+      # Put GeoLite2-Country.mmdb in ./geoip/ when enabling GeoIP rules.
+      - ./geoip:/usr/share/GeoIP:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    ports:
+      - "8080:8080"
+      # Production examples; avoid binding privileged ports in local smoke tests unless desired.
+      # - "80:80"
+      # - "443:443"
+      # - "443:443/udp"
+    cap_add:
+      - NET_BIND_SERVICE
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  cloudflared:
+    image: wallace-caddy-cloudflared-cf-crowdsec-geoip-ratelimit:local
+    restart: unless-stopped
+    entrypoint: ["/usr/bin/cloudflared"]
+    command: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARED_TUNNEL_TOKEN:-}
+    depends_on:
+      caddy:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:2000/metrics"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    profiles:
+      - tunnel
+
+volumes:
+  caddy_data:
+  caddy_config:

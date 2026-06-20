@@ -9,6 +9,7 @@ secrets/
 
 # MaxMind databases require account/license handling; mount at runtime instead
 *.mmdb
+geoip/
 
 # Build/runtime noise
 .DS_Store

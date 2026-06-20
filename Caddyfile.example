@@ -1,0 +1,56 @@
+{
+	# Keep global options intentionally conservative so this file validates in local smoke tests.
+	# Production Wallace config should add ACME DNS, trusted proxy, CrowdSec, GeoIP,
+	# and route-specific rate limits after secrets/services are present.
+	email {$ACME_EMAIL:admin@example.com}
+	admin off
+}
+
+:8080 {
+	# Internal container health endpoint. Do not put upstream app logic here.
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	# Minimal default response for local smoke testing.
+	respond "Wallace custom Caddy image is running" 200
+}
+
+# -----------------------------------------------------------------------------
+# Production configuration notes / snippets
+# -----------------------------------------------------------------------------
+# The exact production Caddyfile should be tested against the final deployed
+# Caddy/module versions and the live Wallace Cloudflare Tunnel path.
+#
+# Cloudflare DNS ACME, when using origin-side public certs:
+# {
+#   acme_dns cloudflare {env.CF_API_TOKEN}
+# }
+#
+# Cloudflare trusted proxy / real IP handling:
+# - Direct Cloudflare-proxied traffic can use the cloudflare trusted proxy helper.
+# - Cloudflare Tunnel traffic arrives from local cloudflared/Docker/private IPs,
+#   so validate CF-Connecting-IP restoration with access logs before enabling
+#   GeoIP, CrowdSec, or rate limits keyed by client IP.
+#
+# GeoIP US-only policy concept:
+# @us_only {
+#   maxmind_geolocation {
+#     db_path "/usr/share/GeoIP/GeoLite2-Country.mmdb"
+#     allow_countries US
+#   }
+# }
+#
+# Apply GeoIP only to public app routes. Exempt /healthz, metrics/admin,
+# Authentik callback/outpost paths, and internal-only routes.
+#
+# CrowdSec:
+# - Use the local CrowdSec API/listener.
+# - Do not call a metered external CTI/API endpoint per request.
+# - AppSec requires the local CrowdSec AppSec component/listener; compiling the
+#   Caddy module alone does not enable WAF inspection.
+#
+# Rate limiting:
+# - Use mholt/caddy-ratelimit only on targeted routes/endpoints.
+# - Keys must use the restored real client IP, not cloudflared/Docker peer IP.
+# - Do not rate-limit health checks, static assets, or Authentik callbacks.
