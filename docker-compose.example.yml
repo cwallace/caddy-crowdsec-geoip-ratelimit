@@ -7,8 +7,8 @@ services:
     command: ["run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
     environment:
       ACME_EMAIL: ${ACME_EMAIL:-admin@example.com}
-      CROWDSEC_API_URL: ${CROWDSEC_API_URL:-http://crowdsec:8080}
-      CROWDSEC_API_KEY: ${CROWDSEC_API_KEY:-}
+      # Used by production/AppSec Caddyfiles. The minimal smoke-test Caddyfile does not require it.
+      CROWDSEC_BOUNCER_KEY: ${CROWDSEC_BOUNCER_KEY:-}
     volumes:
       - ./Caddyfile.example:/etc/caddy/Caddyfile:ro
       # Put GeoLite2-Country.mmdb in ./geoip/ when enabling GeoIP rules.

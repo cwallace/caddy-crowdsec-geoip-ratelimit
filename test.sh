@@ -40,6 +40,16 @@ docker run --rm \
 
 echo "== compose config =="
 docker compose -f docker-compose.example.yml config --quiet
+CROWDSEC_BOUNCER_KEY=dummy-bouncer-key \
+  CLOUDFLARED_TUNNEL_TOKEN=dummy-tunnel-token \
+  docker compose -f examples/appsec/compose.yaml config --quiet
+
+echo "== AppSec example Caddyfile validate =="
+docker run --rm \
+  -e CROWDSEC_BOUNCER_KEY=dummy-bouncer-key \
+  -e UPSTREAM_URL=http://127.0.0.1:8081 \
+  -v "$PWD/examples/appsec/Caddyfile:/etc/caddy/Caddyfile:ro" \
+  "$IMAGE" validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
 echo "== local smoke test =="
 CID="$(docker run -d --rm -p 18080:8080 "$IMAGE")"

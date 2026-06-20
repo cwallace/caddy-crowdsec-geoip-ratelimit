@@ -83,7 +83,7 @@ docker run --rm -p 8080:8080 wallace-caddy-crowdsec-geoip-ratelimit:local
 curl -fsS http://127.0.0.1:8080/healthz
 ```
 
-## Compose
+## Installation / getting started
 
 For Komodo or any other Linux amd64 Docker host, use the published GHCR image after the publish workflow succeeds:
 
@@ -101,7 +101,9 @@ The workflow also publishes:
 
 Komodo can track `:latest` for normal fresh rebuilds, or use a `sha-...` tag if you need a known-good rollback target.
 
-Render the example config:
+### Minimal local Caddy smoke test
+
+Render the minimal example config:
 
 ```bash
 docker compose -f docker-compose.example.yml config
@@ -113,22 +115,59 @@ Start only Caddy locally:
 docker compose -f docker-compose.example.yml up caddy
 ```
 
-The example includes an optional `cloudflared` profile that uses the official Cloudflare image, not this Caddy image:
+The minimal example includes an optional `cloudflared` profile that uses the official Cloudflare image, not this Caddy image:
 
 ```bash
 docker compose -f docker-compose.example.yml --profile tunnel up
 ```
 
+### Full CrowdSec + AppSec example
+
+Use `examples/appsec/` for the production-shaped example with local CrowdSec, the Caddy bouncer, AppSec/WAF inspection, and optional Cloudflare Tunnel as a separate service.
+
+```bash
+docker compose -f examples/appsec/compose.yaml up -d crowdsec
+docker compose -f examples/appsec/compose.yaml exec crowdsec cscli bouncers add caddy
+cp examples/appsec/.env.example examples/appsec/.env
+# Paste the generated bouncer key into examples/appsec/.env as CROWDSEC_BOUNCER_KEY.
+docker compose -f examples/appsec/compose.yaml --env-file examples/appsec/.env up -d caddy
+```
+
+Then verify:
+
+```bash
+curl -i http://127.0.0.1:8080/healthz
+curl -i http://127.0.0.1:8080/.env
+docker compose -f examples/appsec/compose.yaml exec crowdsec cscli metrics show appsec
+```
+
+Expected AppSec evidence:
+
+- `/healthz` returns `200`.
+- `/.env` returns `403` from the AppSec virtual-patching rule.
+- AppSec metrics show processed/blocked requests and `crowdsecurity/vpatch-env-access` triggered.
+
+The example CrowdSec service installs these collections by default:
+
+```text
+crowdsecurity/caddy
+crowdsecurity/appsec-virtual-patching
+crowdsecurity/appsec-generic-rules
+```
+
+Those are runtime CrowdSec rules/collections, not Caddy image build artifacts. The Caddy image includes the AppSec integration module; the CrowdSec container supplies the WAF listener and rules.
+
 ## Secrets and runtime files
 
 Never commit real secrets.
 
-Expected environment variables for this Caddy image:
+Expected environment variable when enabling the Caddy CrowdSec bouncer/AppSec integration:
 
 ```text
-CROWDSEC_API_URL
-CROWDSEC_API_KEY
+CROWDSEC_BOUNCER_KEY
 ```
+
+The CrowdSec Local API/AppSec URLs are normally service-local Caddyfile values such as `http://crowdsec:8080` and `http://crowdsec:7422`, not public endpoints.
 
 Optional variable for the separate example tunnel service:
 

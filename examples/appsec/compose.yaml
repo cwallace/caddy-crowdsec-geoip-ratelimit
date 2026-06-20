@@ -1,0 +1,67 @@
+services:
+  crowdsec:
+    image: crowdsecurity/crowdsec:latest
+    restart: unless-stopped
+    environment:
+      # These are runtime CrowdSec rules/collections, not Caddy build-time modules.
+      # The Caddy image contains the AppSec integration; CrowdSec supplies the WAF engine and rules.
+      COLLECTIONS: "crowdsecurity/caddy crowdsecurity/appsec-virtual-patching crowdsecurity/appsec-generic-rules"
+      CROWDSEC_BYPASS_DB_VOLUME_CHECK: "false"
+    volumes:
+      - crowdsec_data:/var/lib/crowdsec/data
+      - crowdsec_config:/etc/crowdsec
+      - ./crowdsec/acquis.d/appsec.yaml:/etc/crowdsec/acquis.d/appsec.yaml:ro
+    expose:
+      - "8080" # CrowdSec Local API for the Caddy bouncer, private to this compose network.
+      - "7422" # CrowdSec AppSec listener, private to this compose network. Do not publish publicly.
+
+  caddy:
+    image: ${CADDY_IMAGE:-ghcr.io/cwallace/caddy-crowdsec-geoip-ratelimit:latest}
+    restart: unless-stopped
+    depends_on:
+      - crowdsec
+    command: ["run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    environment:
+      CROWDSEC_BOUNCER_KEY: ${CROWDSEC_BOUNCER_KEY:?Set CROWDSEC_BOUNCER_KEY from `docker compose exec crowdsec cscli bouncers add caddy`}
+      UPSTREAM_URL: ${UPSTREAM_URL:-http://host.docker.internal:8080}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./geoip:/usr/share/GeoIP:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    ports:
+      - "8080:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # Cloudflare Tunnel intentionally stays separate from this image.
+  # Use the official cloudflare/cloudflared image or your existing Komodo tunnel service.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARED_TUNNEL_TOKEN:?Set CLOUDFLARED_TUNNEL_TOKEN when using the tunnel profile}
+    depends_on:
+      caddy:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:2000", "ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    profiles:
+      - tunnel
+
+volumes:
+  caddy_data:
+  caddy_config:
+  crowdsec_data:
+  crowdsec_config:

@@ -1,0 +1,58 @@
+{
+	order crowdsec first
+	order appsec after crowdsec
+
+	servers {
+		# Behind Cloudflare Tunnel, the immediate peer is usually cloudflared/Docker/private IP.
+		# Trust the private tunnel peer, then restore the original visitor IP from Cloudflare headers.
+		trusted_proxies static private_ranges
+		client_ip_headers CF-Connecting-IP X-Forwarded-For
+	}
+
+	crowdsec {
+		api_url http://crowdsec:8080
+		api_key {$CROWDSEC_BOUNCER_KEY}
+		ticker_interval 10s
+		appsec_url http://crowdsec:7422
+	}
+}
+
+:8080 {
+	log {
+		output stdout
+		format json
+	}
+
+	header X-Wallace-Caddy "crowdsec-geoip-ratelimit-appsec-example"
+
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	# Optional GeoIP matcher. Mount GeoLite2-Country.mmdb in ./geoip/ before enforcing it.
+	# @us_only {
+	# 	maxmind_geolocation {
+	# 		db_path "/usr/share/GeoIP/GeoLite2-Country.mmdb"
+	# 		allow_countries US
+	# 	}
+	# }
+
+	route {
+		crowdsec
+		appsec
+		rate_limit {
+			zone app_per_client {
+				key {client_ip}
+				events 20
+				window 10s
+				ipv6_prefix 64
+			}
+			log_key
+		}
+
+		# To enforce GeoIP, replace this line with:
+		# reverse_proxy @us_only {$UPSTREAM_URL}
+		reverse_proxy {$UPSTREAM_URL}
+		# respond "geo blocked" 403
+	}
+}
