@@ -91,7 +91,7 @@ For a real tunnel service, provide `CLOUDFLARED_TUNNEL_TOKEN` / `TUNNEL_TOKEN` v
 
 ## Compose
 
-For Komodo or any other Docker host, use the published GHCR image after the publish workflow succeeds:
+For Komodo or any other Docker host, use the published multi-arch GHCR image after the publish workflow succeeds:
 
 ```yaml
 image: ghcr.io/cwallace/caddy-cloudflared-cf-crowdsec-geoip-ratelimit:latest
