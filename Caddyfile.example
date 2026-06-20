@@ -1,7 +1,7 @@
 {
 	# Keep global options intentionally conservative so this file validates in local smoke tests.
-	# Production Wallace config should add ACME DNS, trusted proxy, CrowdSec, GeoIP,
-	# and route-specific rate limits after secrets/services are present.
+	# Production Wallace config should add trusted proxy/client-IP restoration, CrowdSec,
+	# GeoIP, and route-specific rate limits after secrets/services are present.
 	email {$ACME_EMAIL:admin@example.com}
 	admin off
 }
@@ -22,16 +22,24 @@
 # The exact production Caddyfile should be tested against the final deployed
 # Caddy/module versions and the live Wallace Cloudflare Tunnel path.
 #
-# Cloudflare DNS ACME, when using origin-side public certs:
-# {
-#   acme_dns cloudflare {env.CF_API_TOKEN}
-# }
+# Tunnel-only TLS posture:
+# - This image intentionally excludes Cloudflare DNS ACME support.
+# - For Cloudflare Zero Trust tunnel origins, prefer HTTP to Caddy, Caddy internal
+#   TLS, or Cloudflare Origin CA rather than public DNS-01 ACME from Caddy.
 #
-# Cloudflare trusted proxy / real IP handling:
-# - Direct Cloudflare-proxied traffic can use the cloudflare trusted proxy helper.
-# - Cloudflare Tunnel traffic arrives from local cloudflared/Docker/private IPs,
-#   so validate CF-Connecting-IP restoration with access logs before enabling
-#   GeoIP, CrowdSec, or rate limits keyed by client IP.
+# Real IP handling behind Cloudflare Tunnel:
+# - Tunnel traffic arrives from local cloudflared/Docker/private IPs.
+# - Use Caddy's built-in static private range trust plus CF-Connecting-IP.
+# - Validate access logs before enabling GeoIP, CrowdSec, or rate limits keyed by
+#   client IP.
+#
+# Example global snippet:
+# {
+#   servers {
+#     trusted_proxies static private_ranges
+#     client_ip_headers CF-Connecting-IP X-Forwarded-For
+#   }
+# }
 #
 # GeoIP US-only policy concept:
 # @us_only {

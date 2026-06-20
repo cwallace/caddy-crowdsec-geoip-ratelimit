@@ -7,7 +7,7 @@ on:
       - 'v*.*.*'
   workflow_dispatch:
   schedule:
-    # Rebuild weekly so floating Caddy/Alpine/cloudflared defaults pick up fixes.
+    # Rebuild weekly so floating Caddy/Alpine defaults pick up fixes.
     - cron: '27 10 * * 1'
 
 permissions:
@@ -20,7 +20,7 @@ concurrency:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+  IMAGE_NAME: ${{ github.repository_owner }}/caddy-crowdsec-geoip-ratelimit
 
 jobs:
   build-test-publish:
@@ -44,15 +44,15 @@ jobs:
             type=sha,prefix=sha-
             type=schedule,pattern=nightly
           labels: |
-            org.opencontainers.image.title=caddy-cloudflared-cf-crowdsec-geoip-ratelimit
-            org.opencontainers.image.description=Custom Alpine Caddy + cloudflared image with Cloudflare, CrowdSec, GeoIP, and rate limiting modules
+            org.opencontainers.image.title=caddy-crowdsec-geoip-ratelimit
+            org.opencontainers.image.description=Custom Alpine Caddy image with CrowdSec, GeoIP, and rate limiting modules for Cloudflare Zero Trust tunnel origins
 
       - name: Build local test image
         uses: docker/build-push-action@v6
         with:
           context: .
           load: true
-          tags: wallace-caddy-cloudflared-cf-crowdsec-geoip-ratelimit:local
+          tags: wallace-caddy-crowdsec-geoip-ratelimit:local
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-IMAGE="${IMAGE:-wallace-caddy-cloudflared-cf-crowdsec-geoip-ratelimit:local}"
+IMAGE="${IMAGE:-wallace-caddy-crowdsec-geoip-ratelimit:local}"
 
 echo "== Docker image =="
 docker image inspect "$IMAGE" --format '{{.Id}} {{.Size}} bytes'
@@ -9,15 +9,10 @@ docker image inspect "$IMAGE" --format '{{.Id}} {{.Size}} bytes'
 echo "== caddy version =="
 docker run --rm "$IMAGE" version
 
-echo "== cloudflared version =="
-docker run --rm --entrypoint /usr/bin/cloudflared "$IMAGE" --version
-
 echo "== required Caddy modules =="
 MODULES="$(docker run --rm "$IMAGE" list-modules)"
-printf '%s\n' "$MODULES" | grep -E 'dns\.providers\.cloudflare|http\.matchers\.maxmind_geolocation|http\.handlers\.rate_limit|crowdsec|layer4|cloudflare' || true
+printf '%s\n' "$MODULES" | grep -E 'http\.matchers\.maxmind_geolocation|http\.handlers\.rate_limit|crowdsec|layer4' || true
 for required in \
-  dns.providers.cloudflare \
-  http.ip_sources.cloudflare \
   http.matchers.maxmind_geolocation \
   http.handlers.rate_limit \
   http.handlers.crowdsec \
@@ -27,6 +22,16 @@ for required in \
   do
     printf '%s\n' "$MODULES" | grep -q "$required"
   done
+
+echo "== excluded modules/binaries =="
+if printf '%s\n' "$MODULES" | grep -Eq 'dns\.providers\.cloudflare|http\.ip_sources\.cloudflare'; then
+  echo "Cloudflare DNS/proxy modules should not be present in the tunnel-only image" >&2
+  exit 1
+fi
+if docker run --rm --entrypoint sh "$IMAGE" -lc 'command -v cloudflared >/dev/null 2>&1'; then
+  echo "cloudflared should not be present in the Caddy image" >&2
+  exit 1
+fi
 
 echo "== Caddyfile validate =="
 docker run --rm \
