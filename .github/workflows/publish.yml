@@ -66,11 +66,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Publish multi-arch image to GHCR
+      - name: Publish Linux amd64 image to GHCR
         uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: linux/amd64,linux/arm64
+          # Komodo/Blucifer is Linux amd64. Multi-arch arm64 publishing was attempted,
+          # but GitHub's emulated arm64 xcaddy build was too slow/flaky for this image.
+          platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
