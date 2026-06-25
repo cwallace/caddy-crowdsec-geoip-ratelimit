@@ -21,14 +21,17 @@ Those are **CrowdSec runtime rules**, not Caddy build artifacts. The Caddy image
 From the repository root:
 
 ```bash
-docker compose -f examples/appsec/compose.yaml up -d crowdsec
-docker compose -f examples/appsec/compose.yaml exec crowdsec cscli bouncers add caddy
+# Compose interpolates every service even when only starting crowdsec, so provide
+# harmless placeholders until the real bouncer key exists.
+CROWDSEC_BOUNCER_KEY=dummy CLOUDFLARED_TUNNEL_TOKEN=dummy docker compose -f examples/appsec/compose.yaml up -d crowdsec
+
+CROWDSEC_BOUNCER_KEY=dummy CLOUDFLARED_TUNNEL_TOKEN=dummy docker compose -f examples/appsec/compose.yaml exec crowdsec cscli bouncers add caddy
 ```
 
-Copy the generated key into `examples/appsec/.env` as `CROWDSEC_BOUNCER_KEY`, then start Caddy:
+Copy the generated key into `examples/appsec/.env` as `CROWDSEC_BOUNCER_KEY`, then start Caddy. Set `CADDY_HTTP_PORT` if host port `8080` is busy:
 
 ```bash
-docker compose -f examples/appsec/compose.yaml --env-file examples/appsec/.env up -d caddy
+CADDY_HTTP_PORT=8080 docker compose -f examples/appsec/compose.yaml --env-file examples/appsec/.env up -d caddy
 ```
 
 ## Test
@@ -36,13 +39,13 @@ docker compose -f examples/appsec/compose.yaml --env-file examples/appsec/.env u
 Normal health check:
 
 ```bash
-curl -i http://127.0.0.1:8080/healthz
+curl -i http://127.0.0.1:${CADDY_HTTP_PORT:-8080}/healthz
 ```
 
 AppSec virtual-patching check; expected `403`:
 
 ```bash
-curl -i http://127.0.0.1:8080/.env
+curl -i http://127.0.0.1:${CADDY_HTTP_PORT:-8080}/.env
 ```
 
 Metrics:

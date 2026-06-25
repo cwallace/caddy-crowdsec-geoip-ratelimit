@@ -20,3 +20,5 @@ coverage/
 
 # Docker/local overrides
 docker-compose.override.yml
+
+.test-tmp.*

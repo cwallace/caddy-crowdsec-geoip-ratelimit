@@ -112,10 +112,15 @@ The test script verifies:
 - the image exists
 - `caddy version` runs
 - required Caddy modules are present
+- intentionally excluded Cloudflare DNS/proxy modules and `cloudflared` are absent
 - the bundled `Caddyfile.example` validates
 - the compose examples render cleanly
 - the AppSec example Caddyfile validates
 - `/healthz` returns `200` in a local smoke test
+- GeoIP allows/denies known MaxMind test IPs while using `CF-Connecting-IP` as the restored client IP
+- rate limiting returns `429` after the configured per-client threshold
+- CrowdSec AppSec blocks `/.env` with `crowdsecurity/vpatch-env-access`
+- a synthetic CrowdSec ban decision blocks the restored client IP
 
 ## Minimal local smoke test
 
@@ -156,7 +161,7 @@ Use `examples/appsec/` for a production-shaped local example with:
 Start CrowdSec first:
 
 ```bash
-docker compose -f examples/appsec/compose.yaml up -d crowdsec
+CROWDSEC_BOUNCER_KEY=dummy docker compose -f examples/appsec/compose.yaml up -d crowdsec
 ```
 
 Create a Caddy bouncer key:
@@ -181,8 +186,8 @@ docker compose -f examples/appsec/compose.yaml --env-file examples/appsec/.env u
 Verify the example:
 
 ```bash
-curl -i http://127.0.0.1:8080/healthz
-curl -i http://127.0.0.1:8080/.env
+curl -i http://127.0.0.1:${CADDY_HTTP_PORT:-8080}/healthz
+curl -i http://127.0.0.1:${CADDY_HTTP_PORT:-8080}/.env
 docker compose -f examples/appsec/compose.yaml exec crowdsec cscli metrics show appsec
 ```
 

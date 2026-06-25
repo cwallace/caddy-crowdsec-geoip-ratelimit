@@ -29,14 +29,14 @@ FROM alpine:${ALPINE_VERSION}
 
 LABEL org.opencontainers.image.title="caddy-crowdsec-geoip-ratelimit" \
       org.opencontainers.image.description="Custom Alpine Caddy image with CrowdSec, GeoIP, and rate limiting modules for Cloudflare Zero Trust tunnel origins" \
-      org.opencontainers.image.source="https://github.com/cwallace/caddy-cloudflared-cf-crowdsec-geoip-ratelimit" \
+      org.opencontainers.image.source="https://github.com/cwallace/caddy-crowdsec-geoip-ratelimit" \
       org.opencontainers.image.licenses="Apache-2.0"
 
 RUN apk add --no-cache ca-certificates tzdata curl \
     && addgroup -S caddy \
     && adduser -S -D -H -h /var/lib/caddy -s /sbin/nologin -G caddy caddy \
-    && mkdir -p /etc/caddy /data /config /usr/share/GeoIP \
-    && chown -R caddy:caddy /etc/caddy /data /config /usr/share/GeoIP
+    && mkdir -p /etc/caddy /data /config /usr/share/GeoIP /var/lib/caddy \
+    && chown -R caddy:caddy /etc/caddy /data /config /usr/share/GeoIP /var/lib/caddy
 
 COPY --from=caddy-builder /usr/bin/caddy /usr/bin/caddy
 COPY Caddyfile.example /etc/caddy/Caddyfile
