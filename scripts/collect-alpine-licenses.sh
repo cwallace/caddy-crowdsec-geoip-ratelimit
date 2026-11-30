@@ -7,6 +7,13 @@ set -eu
 OUT="${1:?usage: $0 OUTPUT_DIR}"
 SNAPSHOT_BASE="https://codeload.github.com/alpinelinux/aports/tar.gz"
 CACHE="${APORTS_CACHE:-/tmp/aports-cache}"
+# abuild tries DISTFILES_MIRROR before the APKBUILD upstream URL. Use the
+# official Alpine release distfiles cache matching this runtime's branch
+# (for example v3.24) so GitLab source archives are not required. An explicit
+# DISTFILES_MIRROR wins.
+ALPINE_BRANCH="$(cut -d. -f1-2 /etc/alpine-release)"
+DISTFILES_MIRROR="${DISTFILES_MIRROR:-https://distfiles.alpinelinux.org/distfiles/v${ALPINE_BRANCH}}"
+export DISTFILES_MIRROR
 
 mkdir -p "$OUT/licenses/spdx" "$OUT/aports" "$OUT/sources"
 if [ ! -f "$OUT/apk-installed" ]; then
