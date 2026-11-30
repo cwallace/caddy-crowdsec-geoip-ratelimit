@@ -5,8 +5,8 @@
 set -eu
 
 OUT="${1:?usage: $0 OUTPUT_DIR}"
-APORTS="https://gitlab.alpinelinux.org/alpine/aports"
-API="https://gitlab.alpinelinux.org/api/v4/projects/alpine%2Faports"
+SNAPSHOT_BASE="https://codeload.github.com/alpinelinux/aports/tar.gz"
+CACHE="${APORTS_CACHE:-/tmp/aports-cache}"
 
 mkdir -p "$OUT/licenses/spdx" "$OUT/aports" "$OUT/sources"
 if [ ! -f "$OUT/apk-installed" ]; then
@@ -57,30 +57,42 @@ while IFS="$(printf '\t')" read -r origin version commit license; do
   done
 
   pkgdir="$OUT/aports/$origin"
-  mkdir -p "$pkgdir"
+  snapshot="$CACHE/$commit"
+  snapshot_root="$snapshot/aports-$commit"
+  archive="$CACHE/$commit.tar.gz"
+  mkdir -p "$CACHE"
+  if [ ! -f "$snapshot/.extracted" ]; then
+    rm -rf "$snapshot"
+    mkdir -p "$snapshot"
+    if ! curl -fL --retry 3 --retry-all-errors --connect-timeout 15 --max-time 120 \
+      "$SNAPSHOT_BASE/$commit" -o "$archive"; then
+      echo "ERROR: failed to download aports snapshot $SNAPSHOT_BASE/$commit for $origin" >&2
+      rm -rf "$snapshot" "$archive"
+      exit 1
+    fi
+    if ! tar -xzf "$archive" -C "$snapshot"; then
+      echo "ERROR: failed to extract aports snapshot $archive for $origin" >&2
+      rm -rf "$snapshot" "$archive"
+      exit 1
+    fi
+    touch "$snapshot/.extracted"
+  fi
+
   aports_path=""
   for repo in main community testing; do
-    if curl -fsSL "$APORTS/-/raw/$commit/$repo/$origin/APKBUILD" -o "$pkgdir/.APKBUILD.tmp" 2>/dev/null; then
-      mv "$pkgdir/.APKBUILD.tmp" "$pkgdir/APKBUILD"
+    if [ -d "$snapshot_root/$repo/$origin" ]; then
       aports_path="$repo/$origin"
       break
     fi
   done
-  rm -f "$pkgdir/.APKBUILD.tmp"
   if [ -z "$aports_path" ]; then
-    echo "ERROR: no aports recipe for $origin at commit $commit" >&2
+    echo "ERROR: aports snapshot $commit has no $origin under main/community/testing" >&2
     exit 1
   fi
 
-  curl -fsSL "$API/repository/tree?ref=$commit&path=$aports_path&recursive=true&per_page=100" \
-    -o "$pkgdir/tree.json"
-  jq -r --arg prefix "$aports_path/" \
-    '.[] | select(.type == "blob") | .path | ltrimstr($prefix)' \
-    "$pkgdir/tree.json" | while IFS= read -r rel; do
-      [ -n "$rel" ] || continue
-      mkdir -p "$pkgdir/$(dirname "$rel")"
-      curl -fsSL "$APORTS/-/raw/$commit/$aports_path/$rel" -o "$pkgdir/$rel"
-    done
+  rm -rf "$pkgdir"
+  mkdir -p "$pkgdir"
+  cp -a "$snapshot_root/$aports_path/." "$pkgdir/"
 
   case "$license" in
     *GPL*|*MPL*|*EPL*|*CDDL*|*AGPL*|*LGPL*)

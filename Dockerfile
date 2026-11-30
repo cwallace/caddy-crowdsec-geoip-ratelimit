@@ -139,13 +139,13 @@ RUN apk add --no-cache ca-certificates tzdata curl \
     && chown -R caddy:caddy /etc/caddy /data /config /usr/share/GeoIP /var/lib/caddy
 
 # Collect Alpine package metadata, SPDX texts, aports recipes/patches at each
-# package's recorded build commit, and copyleft distfiles. abuild/jq/curl are
+# package's recorded build commit, and copyleft distfiles. abuild/curl are
 # installed only in this collector stage; the runtime package set is unchanged.
 FROM alpine-runtime AS alpine-license-collector
 COPY --chmod=0755 scripts/collect-alpine-licenses.sh /usr/local/bin/collect-alpine-licenses
 RUN mkdir -p /license-output/alpine \
     && cp /lib/apk/db/installed /license-output/alpine/apk-installed
-RUN apk add --no-cache abuild jq >/dev/null \
+RUN apk add --no-cache abuild >/dev/null \
     && collect-alpine-licenses /license-output/alpine
 
 FROM alpine-runtime
