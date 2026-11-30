@@ -12,8 +12,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Test release helpers and license override verification
+        run: |
+          python3 -m unittest discover -s tests -v
+          ./tests/test_ipstore_header.sh
+
       - name: Build image
         run: ./build.sh
+
+      - name: Test image manifest export with project entrypoint
+        run: ./tests/test_export_image_manifest.sh wallace-caddy-crowdsec-geoip-ratelimit:local
 
       - name: Test image
         run: ./test.sh

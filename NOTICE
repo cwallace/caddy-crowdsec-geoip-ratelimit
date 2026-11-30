@@ -1,0 +1,5 @@
+caddy-crowdsec-geoip-ratelimit
+Copyright 2026 Christopher Wallace
+
+Project-owned files are licensed under the Apache License, Version 2.0 (see LICENSE).
+Third-party components included in the built image retain their own licenses.

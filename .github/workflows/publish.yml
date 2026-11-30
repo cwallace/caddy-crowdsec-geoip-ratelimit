@@ -3,27 +3,312 @@ name: publish-image
 on:
   push:
     branches: [main]
-    tags:
-      - 'v*.*.*'
+  # Manual runs are release runs and are restricted to main below. Unchanged
+  # Caddy/module graphs are skipped by default; force=true is an explicit
+  # intentional rebuild or bootstrap override.
   workflow_dispatch:
+    inputs:
+      force:
+        description: Publish even if Caddy/compiled modules match the previous release
+        type: boolean
+        default: false
   schedule:
-    # Rebuild weekly so floating Caddy/Alpine defaults pick up fixes.
+    # Weekly Caddy-aligned release: Monday 10:27 UTC.
     - cron: '27 10 * * 1'
 
 permissions:
-  contents: read
+  contents: write
   packages: write
 
+# One global queue for every publish path. Never cancel a run that may already
+# have pushed an image or created a release; a cancelled run could leave tags
+# and release state out of sync.
 concurrency:
-  group: publish-image-${{ github.ref }}
-  cancel-in-progress: true
+  group: publish-image
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository_owner }}/caddy-crowdsec-geoip-ratelimit
 
 jobs:
-  build-test-publish:
+  # Weekly schedule and manual dispatch publish an immutable Caddy-aligned
+  # release: v<caddy>-rN + <caddy> moving alias + latest.
+  release:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Require main branch
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "::error::Releases may only be published from main; got ${GITHUB_REF}."
+            exit 1
+          fi
+
+      - name: Resolve Caddy version and next revision
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/caddyserver/caddy/releases?per_page=100" | jq -s '.' > releases.json
+          git ls-remote --tags --refs origin \
+            | awk '{print $2}' \
+            | sed 's#^refs/tags/##' \
+            | sort > tags.txt
+          python3 scripts/release_version.py resolve \
+            --releases releases.json \
+            --tags tags.txt \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Docker metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=${{ steps.version.outputs.image_fixed_tag }}
+            type=raw,value=${{ steps.version.outputs.image_alias_tag }}
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.title=caddy-crowdsec-geoip-ratelimit
+            org.opencontainers.image.description=Custom Alpine Caddy image with CrowdSec, GeoIP, and rate limiting modules for Cloudflare Zero Trust tunnel origins
+            org.opencontainers.image.version=${{ steps.version.outputs.caddy_version }}-r${{ steps.version.outputs.revision }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=Apache-2.0
+
+      - name: Build exact-version image for testing
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          # Komodo/Blucifer is Linux amd64; arm64 builds were too slow/flaky.
+          platforms: linux/amd64
+          load: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            CADDY_VERSION=${{ steps.version.outputs.caddy_version }}
+            ALPINE_VERSION=latest
+          # A release must compile the selected Caddy version and modules, not
+          # reuse a cached binary from an older base or module set.
+          pull: true
+          no-cache: true
+
+      - name: Verify embedded Caddy version and export module manifest
+        env:
+          CADDY_VERSION: ${{ steps.version.outputs.caddy_version }}
+          FIXED_TAG: ${{ steps.version.outputs.image_fixed_tag }}
+        run: |
+          set -euo pipefail
+          IMAGE="${REGISTRY}/${IMAGE_NAME}:${FIXED_TAG}"
+          ./scripts/export-image-manifest.sh "$IMAGE" image-manifest
+          cat image-manifest/caddy-version.txt
+          ACTUAL_VERSION="$(awk 'NR==1 {print $1}' image-manifest/caddy-version.txt)"
+          if [ "$ACTUAL_VERSION" != "v${CADDY_VERSION}" ]; then
+            echo "::error::Image reports ${ACTUAL_VERSION}, expected v${CADDY_VERSION}."
+            exit 1
+          fi
+          python3 scripts/release_version.py verify-version \
+            --build-info image-manifest/caddy-build-info.txt \
+            --version "$CADDY_VERSION"
+
+      - name: Export license archive
+        env:
+          CADDY_VERSION: ${{ steps.version.outputs.caddy_version }}
+          REVISION: ${{ steps.version.outputs.revision }}
+          FIXED_TAG: ${{ steps.version.outputs.image_fixed_tag }}
+        run: |
+          set -euo pipefail
+          IMAGE="${REGISTRY}/${IMAGE_NAME}:${FIXED_TAG}"
+          ./scripts/export-license-bundle.sh "$IMAGE" \
+            "caddy-image-licenses-${CADDY_VERSION}-r${REVISION}.tar.gz"
+
+      - name: Test local image
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.version.outputs.image_fixed_tag }}
+        run: ./test.sh
+
+      - name: Upload image manifest for license audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-manifest-${{ steps.version.outputs.caddy_version }}-r${{ steps.version.outputs.revision }}
+          path: |
+            image-manifest/
+            caddy-image-licenses-*.tar.gz
+          if-no-files-found: ignore
+          retention-days: 90
+
+      - name: Compare Caddy and compiled modules with previous release
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          if [ "${FORCE}" = "true" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "## Forced release"
+              echo
+              echo "force=true: bypassing the unchanged-module gate."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          PREVIOUS_TAG="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            | jq -rs '[.[][] | select(.draft == false and .prerelease == false) | select(.tag_name | test("^v[0-9]+[.][0-9]+[.][0-9]+-r[0-9]+$"))] | sort_by(.created_at) | last | .tag_name // empty')"
+
+          if [ -z "$PREVIOUS_TAG" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "No previous versioned release; publishing the first release."
+            exit 0
+          fi
+
+          mkdir -p previous-manifest
+          if ! gh release download "$PREVIOUS_TAG" \
+            --pattern module-graph.txt \
+            --dir previous-manifest; then
+            echo "::error::Release ${PREVIOUS_TAG} has no module-graph.txt asset; refusing to guess. Re-run with force=true for an explicit bootstrap."
+            exit 1
+          fi
+
+          CHANGED="$(python3 scripts/release_version.py compare \
+            --current image-manifest/module-graph.txt \
+            --previous previous-manifest/module-graph.txt)"
+          printf '%s\n' "$CHANGED" >> "$GITHUB_OUTPUT"
+
+          if [ "$CHANGED" = "changed=false" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "## Release skipped: no Caddy or module changes"
+              echo
+              echo "The freshly built image has the same canonical Caddy/compiled-module graph as \`${PREVIOUS_TAG}\`."
+              echo
+              echo "No image tags were pushed and no new release tag/revision was allocated."
+              echo "Run workflow_dispatch with \`force=true\` to intentionally rebuild an unchanged graph."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log in to GitHub Container Registry
+        if: steps.changes.outputs.publish == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: cwallace
+          # The repository is public, but GHCR package write permission has
+          # drifted from the repository-scoped GITHUB_TOKEN before; retain the
+          # package-scoped PAT secret instead of relying on token inheritance.
+          password: ${{ secrets.GHCR_TOKEN }}
+
+      - name: Publish tested image and record digest
+        id: push
+        if: steps.changes.outputs.publish == 'true'
+        env:
+          FIXED_TAG: ${{ steps.version.outputs.image_fixed_tag }}
+          ALIAS_TAG: ${{ steps.version.outputs.image_alias_tag }}
+        run: |
+          set -euo pipefail
+          FIXED="${REGISTRY}/${IMAGE_NAME}:${FIXED_TAG}"
+          ALIAS="${REGISTRY}/${IMAGE_NAME}:${ALIAS_TAG}"
+          # Fixed tag first: moving aliases must never point at an image whose
+          # immutable reference was not published.
+          docker push "$FIXED"
+          docker push "$ALIAS"
+          docker push "${REGISTRY}/${IMAGE_NAME}:latest"
+          DIGEST="$(docker buildx imagetools inspect "$FIXED" --format '{{.Manifest.Digest}}')"
+          case "$DIGEST" in
+            sha256:*) ;;
+            *) echo "::error::Unexpected digest: ${DIGEST}"; exit 1 ;;
+          esac
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        if: steps.changes.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CADDY_VERSION: ${{ steps.version.outputs.caddy_version }}
+          REVISION: ${{ steps.version.outputs.revision }}
+          RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
+          FIXED_TAG: ${{ steps.version.outputs.image_fixed_tag }}
+          ALIAS_TAG: ${{ steps.version.outputs.image_alias_tag }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          FIXED_REF="${REGISTRY}/${IMAGE_NAME}:${FIXED_TAG}"
+          ALIAS_REF="${REGISTRY}/${IMAGE_NAME}:${ALIAS_TAG}"
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "::error::Release ${RELEASE_TAG} already exists."
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/${RELEASE_TAG}" >/dev/null 2>&1; then
+            echo "::error::Tag ${RELEASE_TAG} already exists on origin."
+            exit 1
+          fi
+
+          {
+            echo "# Caddy ${CADDY_VERSION} — revision r${REVISION}"
+            echo
+            echo "Caddy-aligned image release built from the latest strict stable upstream Caddy release."
+            echo
+            echo "- Fixed image: \`${FIXED_REF}\`"
+            echo "- Version alias: \`${ALIAS_REF}\`"
+            echo "- Latest alias: \`${REGISTRY}/${IMAGE_NAME}:latest\`"
+            echo "- Digest: \`${DIGEST}\`"
+            echo "- Source: \`${GITHUB_SHA}\` (${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA})"
+            echo "- Build: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "- Builder base: \`caddy:${CADDY_VERSION}-builder-alpine\`"
+            echo "- License archive: \`caddy-image-licenses-${CADDY_VERSION}-r${REVISION}.tar.gz\`"
+            echo
+            echo "## Build information"
+            echo
+            echo '```text'
+            cat image-manifest/caddy-build-info.txt
+            echo '```'
+          } > release-notes.md
+
+          gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+            -f tag_name="$RELEASE_TAG" \
+            -f target_commitish="$GITHUB_SHA" \
+            --jq .body > generated-notes.md
+          {
+            echo
+            echo "## Changes"
+            echo
+            cat generated-notes.md
+          } >> release-notes.md
+
+          # The tag is created only now, after the exact tested image was
+          # pushed and its digest recorded, at the same source SHA that built it.
+          gh release create "$RELEASE_TAG" \
+            image-manifest/module-graph.txt \
+            image-manifest/caddy-build-info.txt \
+            image-manifest/caddy-modules.txt \
+            image-manifest/alpine-packages.txt \
+            "caddy-image-licenses-${CADDY_VERSION}-r${REVISION}.tar.gz" \
+            --target "$GITHUB_SHA" \
+            --title "Caddy ${CADDY_VERSION} — Revision ${REVISION}" \
+            --notes-file release-notes.md \
+            --prerelease=false \
+            --latest
+
+          gh release view "$RELEASE_TAG" --json tagName,isDraft,isPrerelease,url \
+            --jq '"release=\(.tagName) draft=\(.isDraft) prerelease=\(.isPrerelease) url=\(.url)"'
+
+  # Ordinary main pushes keep the existing moving tags and never create a
+  # GitHub Release or a version-specific tag.
+  publish-main:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -38,46 +323,65 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest
             type=ref,event=branch
-            type=ref,event=tag
             type=sha,prefix=sha-
-            type=schedule,pattern=nightly
           labels: |
             org.opencontainers.image.title=caddy-crowdsec-geoip-ratelimit
             org.opencontainers.image.description=Custom Alpine Caddy image with CrowdSec, GeoIP, and rate limiting modules for Cloudflare Zero Trust tunnel origins
+            org.opencontainers.image.licenses=Apache-2.0
 
       - name: Build local test image
         uses: docker/build-push-action@v7
         with:
           context: .
+          platforms: linux/amd64
           load: true
-          tags: wallace-caddy-crowdsec-geoip-ratelimit:local
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Test local image
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:main
         run: ./test.sh
+
+      - name: Export image manifest for license audit
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:main
+        run: ./scripts/export-image-manifest.sh "$IMAGE" image-manifest
+
+      - name: Export license archive
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:main
+        run: ./scripts/export-license-bundle.sh "$IMAGE" "caddy-image-licenses-main-${GITHUB_SHA}.tar.gz"
+
+      - name: Upload image manifest for license audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-manifest-main-${{ github.sha }}
+          path: |
+            image-manifest/
+            caddy-image-licenses-main-*.tar.gz
+          retention-days: 30
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: cwallace
-          # This repo is a private Gitea mirror. GHCR package permissions can drift away
-          # from the repository-scoped GITHUB_TOKEN after repo moves/renames, so use a
-          # PAT secret with write:packages for publishing.
+          # The repository is public, but GHCR package write permission has
+          # drifted from the repository-scoped GITHUB_TOKEN before; retain the
+          # package-scoped PAT secret instead of relying on token inheritance.
           password: ${{ secrets.GHCR_TOKEN }}
 
-      - name: Publish Linux amd64 image to GHCR
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          # Komodo/Blucifer is Linux amd64. Multi-arch arm64 publishing was attempted,
-          # but GitHub's emulated arm64 xcaddy build was too slow/flaky for this image.
-          platforms: linux/amd64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      - name: Publish tested image
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          # Push immutable/sha/main tags before the moving latest tag.
+          printf '%s\n' "$TAGS" | tac | while IFS= read -r image; do
+            [ -n "$image" ] && docker push "$image"
+          done

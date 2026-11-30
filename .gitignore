@@ -17,6 +17,8 @@ geoip/
 /build/
 /tmp/
 coverage/
+__pycache__/
+*.pyc
 
 # Docker/local overrides
 docker-compose.override.yml
