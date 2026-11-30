@@ -1,0 +1,72 @@
+{
+    order route after header
+    servers {
+        trusted_proxies static 172.30.40.2/32
+        client_ip_headers CF-Connecting-IP
+        trusted_proxies_strict
+    }
+    crowdsec {
+        api_url http://crowdsec:8080
+        api_key {$CROWDSEC_BOUNCER_KEY}
+        ticker_interval 10s
+        enable_hard_fails
+        appsec_url http://crowdsec:7422
+        appsec_max_body_bytes 1048576
+        appsec_timeout 2s
+    }
+}
+
+(edge_protection) {
+    log {
+        output file /var/log/caddy/access.log {
+            roll_size 25MiB
+            roll_keep 5
+            roll_keep_for 168h
+        }
+        format filter {
+            wrap json
+            fields {
+                request>headers delete
+                request>uri regexp \?.*$ ""
+            }
+        }
+    }
+    route {
+        map "{remote_host}|{http.request.header.Cf-Connecting-Ip}" {edge_client} {
+            ~^172\.30\.40\.2\|([0-9A-Fa-f:.]+)$ ${1}
+            default {remote_host}
+        }
+        vars client_ip {edge_client}
+        rate_limit {
+            zone edge_requests {
+                key "{http.request.host}|{http.vars.client_ip}"
+                events 1200
+                window 1m
+            }
+        }
+        @not_us {
+            not maxmind_geolocation {
+                db_path /geoip/GeoLite2-Country.mmdb
+                allow_countries US
+            }
+        }
+        header @not_us X-Edge-Block geoip
+        respond @not_us "Access is restricted to United States IP addresses." 403
+        crowdsec
+        appsec
+    }
+}
+
+{$SITE_HOST:app.example.com} {
+    tls internal
+    import edge_protection
+    respond "Protected origin" 200
+}
+
+# Container-internal liveness only; do not publish this listener.
+:8080 {
+    handle /healthz {
+        respond "ok" 200
+    }
+    respond 404
+}

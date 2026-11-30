@@ -1,0 +1,6 @@
+# Host-side geoipupdate config; copy outside version control and chmod 600.
+# Replace credentials privately and adjust DatabaseDirectory for your deployment.
+AccountID REPLACE_WITH_MAXMIND_ACCOUNT_ID
+LicenseKey REPLACE_WITH_MAXMIND_LICENSE_KEY
+EditionIDs GeoLite2-Country
+DatabaseDirectory /srv/caddy-edge/geoip

@@ -1,0 +1,7 @@
+# Runtime data and credentials must never be committed.
+.env
+secrets/
+GeoIP.conf
+geoip/
+logs/
+origin-ca/
